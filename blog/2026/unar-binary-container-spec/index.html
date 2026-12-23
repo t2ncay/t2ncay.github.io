@@ -1,4 +1,10 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd"> <html><body> <p>layout: post title: “UNAR: Devlog &amp; Specification for a 16-Byte Aligned Audio ML Container” date: 2026-12-23 21:30:00+0400 last_updated: 2026-12-23 inline: false related_posts: true tags: audio-ml dsp systems binary-format neural-audio categories: systems —</p> <blockquote> <p><strong>Living Devlog:</strong> This post is the canonical thread tracking <strong>UNAR (Unified Neural Audio Representation)</strong>—from the v0.1 binary spec through CLI tooling, <code class="language-plaintext highlighter-rouge">mmap</code> streaming, and neural latent benchmarks. New milestones are appended under <a href="#devlog-updates">Devlog Updates</a> as they ship.</p> </blockquote> <hr> <h3 id="jump-to-entry">Jump to Entry</h3> <ul> <li><a href="#2026-12-23--entry-01-v01-binary-spec--bit-exact-verification">2026-12-23 — Entry 01: v0.1 Binary Spec &amp; Bit-Exact Verification</a></li> <li><a href="#roadmap">Roadmap</a></li> </ul> <hr> <h3 id="why-unar">Why UNAR?</h3> <p>When you train audio models or serialize DSP pipelines today, your project ends up fragmented across half a dozen disconnected files: raw <code class="language-plaintext highlighter-rouge">.wav</code> waveforms for ground truth, cached <code class="language-plaintext highlighter-rouge">.npy</code>/<code class="language-plaintext highlighter-rouge">.pt</code> tensors for spectrograms, sidecar JSONs for metadata or effect parameters, and separate binary blobs for neural codec tokens or latent embeddings.</p> <p>Every time you load a batch or reconstruct a session, you burn CPU cycles parsing text headers, reallocating heap buffers, and handling unaligned memory accesses.</p> <p><strong>UNAR</strong> solves this with a deterministic, 16-byte aligned, <code class="language-plaintext highlighter-rouge">mmap</code>-ready binary container format that keeps raw lossless audio, spectral features, DSP parameter graphs, and neural latents in a single self-describing file.</p> <hr> <h2 id="devlog-updates">Devlog Updates</h2> <h3 id="2026-12-23--entry-01-v01-binary-spec--bit-exact-verification">2026-12-23 — Entry 01: v0.1 Binary Spec &amp; Bit-Exact Verification</h3> <p>The v0.1 specification is finalized. Here is the architecture and initial verification breakdown.</p> <h4 id="1-design-principles-zero-copy--forward-compatibility">1. Design Principles: Zero-Copy &amp; Forward Compatibility</h4> <ul> <li> <strong>Little-Endian Everywhere:</strong> All multi-byte fields use explicit little-endian byte order.</li> <li> <strong>Strict 16-Byte Alignment:</strong> Every chunk header and payload begins on a 16-byte boundary (<code class="language-plaintext highlighter-rouge">offset % 16 == 0</code>), with unused trailing bytes zero-padded (<code class="language-plaintext highlighter-rouge">0x00</code>). This allows direct <code class="language-plaintext highlighter-rouge">mmap()</code> pointer casting straight into SIMD (SSE/AVX/NEON) and GPU buffers without unaligned loads or heap copies.</li> <li> <strong>Skip-Safe Forward Compatibility:</strong> Every chunk starts with a fixed 16-byte header containing its exact <code class="language-plaintext highlighter-rouge">payload_size</code>. Older parsers encountering an unknown FourCC tag simply advance by <code class="language-plaintext highlighter-rouge">align_up(16 + payload_size, 16)</code> without failing.</li> <li> <strong>64-Bit Sizes &amp; Offsets:</strong> All chunk sizes and offsets use <code class="language-plaintext highlighter-rouge">uint64_t</code>, eliminating the classic 4 GB RIFF/WAVE ceiling.</li> </ul> <h4 id="2-binary-layout-overview">2. Binary Layout Overview</h4> <p>A <code class="language-plaintext highlighter-rouge">.unar</code> file opens with a fixed 32-byte global header (<code class="language-plaintext highlighter-rouge">"UNAR"</code> magic, version, flags, chunk count, total file size, and optional index offset), followed by 16-byte aligned FourCC chunks:</p> <div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>+-------------------------------------------------------+
+<!DOCTYPE html> <html lang="en"> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> <meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"> <meta http-equiv="X-UA-Compatible" content="IE=edge"> <title> UNAR: Devlog &amp; Specification for a 16-Byte Aligned Audio ML Container | Tunjay Gafarli </title> <meta name="author" content="Tunjay Gafarli"> <meta name="description" content="Computer Engineering Undergrad at Türkiye-Azerbaijan University. Building Vyne: a region-based compiler for deterministic Edge AI, CUDA, and bare-metal microcontrollers. "> <meta name="keywords" content="compilers, cuda, edge-ai, systems-programming, embedded-systems, tiny-ml"> <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; media-src 'self' https:; frame-src 'self' https:; connect-src 'self' https:;"> <style>
+  :root {
+    --max-content-width: 930px;
+  }
+</style> <link rel="stylesheet" href="/assets/css/tailwind.css?v=50c64c15cbb9fd1ce6056fdb8bcb4b62"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.2.0/css/all.min.css" integrity="sha256-MVopmdyC2tYTiJ8wlktf0uh0v4NgT+vNdyVFepi7Q0c=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/academicons@1.9.5/css/academicons.min.css" integrity="sha256-SzrCOBJbGVFMahewkgjwnApaV2+av1DwMAA+/QGLyZw=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/scholar-icons@1.0.3/css/scholar-icons.css" integrity="sha256-VY3hHVj/hNX3fYG6wtbA6TcKJQl7+FthzGSyIB64klY=" crossorigin="anonymous"> <link defer rel="stylesheet" type="text/css" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700|Roboto+Slab:100,300,400,500,700|Material+Icons&amp;display=swap"> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-github.css?v=591dab5a4e56573bf4ef7fd332894c99" media="" id="highlight_theme_light"> <link rel="shortcut icon" href="data:image/svg+xml,&lt;svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22&gt;&lt;text%20y=%22.9em%22%20font-size=%2290%22&gt;%F0%9F%92%BB&lt;/text&gt;&lt;/svg&gt;"> <link rel="stylesheet" href="/assets/css/main.css?v=3116ba77db9ee1581d05bb3e86fbf7f1"> <link rel="canonical" href="https://t2ncay.github.io/blog/2026/unar-binary-container-spec/"> <script src="/assets/js/theme.js?v=5286c3e4c334d0ecb8fc0c40ff4fa7ec"></script> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-native.css?v=5847e5ed4a4568527aa6cfab446049ca" media="none" id="highlight_theme_dark"> <script>
+    initTheme();
+  </script> </head> <body class="fixed-top-nav "> <header> <nav id="navbar" class="navbar navbar-light navbar-expand-sm fixed-top" role="navigation"> <div class="container"> <a class="navbar-brand title font-weight-lighter" href="/"> Tunjay Gafarli </a> <button class="navbar-toggler collapsed navbar-toggler-main" type="button" data-nav-toggle="navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation"> <span class="sr-only">Toggle navigation</span> <span class="icon-bar top-bar"></span> <span class="icon-bar middle-bar"></span> <span class="icon-bar bottom-bar"></span> </button> <div class="collapse navbar-collapse navbar-collapse-main" id="navbarNav"> <ul class="navbar-nav navbar-menu-list flex-nowrap"> <li class="nav-item "> <a class="nav-link" href="/">about </a> </li> <li class="nav-item active"> <a class="nav-link" href="/blog/">blog </a> </li> <li class="nav-item "> <a class="nav-link" href="/projects/">projects </a> </li> <li class="nav-item "> <a class="nav-link" href="/repositories/">repositories </a> </li> <li class="nav-item "> <a class="nav-link" href="/cv/">CV </a> </li> <li class="nav-item "> <a class="nav-link" href="/teaching/">teaching </a> </li> <li class="nav-item"> <button id="search-toggle" type="button" title="Search" aria-label="Open search"> <span class="nav-link">ctrl k <i class="fa-solid fa-magnifying-glass"></i></span> </button> </li> <li class="toggle-container"> <button id="light-toggle" type="button" title="Change theme" aria-label="Change color theme"> <i class="fa-half-sun-moon" id="light-toggle-system"></i> <i class="fa-solid fa-moon" id="light-toggle-dark"></i> <i class="fa-solid fa-sun" id="light-toggle-light"></i> </button> </li> </ul> </div> </div> </nav> <progress id="progress" value="0"> <div class="progress-container"> <span class="progress-bar"></span> </div> </progress> </header> <div class="container mt-5" role="main"> <div class="post"> <header class="post-header"> <h1 class="post-title">UNAR: Devlog &amp; Specification for a 16-Byte Aligned Audio ML Container</h1> <p class="post-meta"> Created on December 23, 2026 , last updated on December 23, 2026 </p> <p class="post-tags"> <a href="/blog/2026"> <i class="fa-solid fa-calendar fa-sm"></i> 2026 </a>   ·   <a href="/blog/tag/audio-ml"> <i class="fa-solid fa-hashtag fa-sm"></i> audio-ml</a>   <a href="/blog/tag/dsp"> <i class="fa-solid fa-hashtag fa-sm"></i> dsp</a>   <a href="/blog/tag/systems"> <i class="fa-solid fa-hashtag fa-sm"></i> systems</a>   <a href="/blog/tag/binary-format"> <i class="fa-solid fa-hashtag fa-sm"></i> binary-format</a>   <a href="/blog/tag/neural-audio"> <i class="fa-solid fa-hashtag fa-sm"></i> neural-audio</a>   ·   <a href="/blog/category/systems"> <i class="fa-solid fa-tag fa-sm"></i> systems</a> </p> </header> <article class="post-content"> <div id="markdown-content"> <blockquote> <p><strong>Living Devlog:</strong> This post is the canonical thread tracking <strong>UNAR (Unified Neural Audio Representation)</strong>—from the v0.1 binary spec through CLI tooling, <code class="language-plaintext highlighter-rouge">mmap</code> streaming, and neural latent benchmarks. New milestones are appended under <a href="#devlog-updates">Devlog Updates</a> as they ship.</p> </blockquote> <hr> <h3 id="jump-to-entry">Jump to Entry</h3> <ul> <li><a href="#2026-12-23--entry-01-v01-binary-spec--bit-exact-verification">2026-12-23 — Entry 01: v0.1 Binary Spec &amp; Bit-Exact Verification</a></li> <li><a href="#roadmap">Roadmap</a></li> </ul> <hr> <h3 id="why-unar">Why UNAR?</h3> <p>When you train audio models or serialize DSP pipelines today, your project ends up fragmented across half a dozen disconnected files: raw <code class="language-plaintext highlighter-rouge">.wav</code> waveforms for ground truth, cached <code class="language-plaintext highlighter-rouge">.npy</code>/<code class="language-plaintext highlighter-rouge">.pt</code> tensors for spectrograms, sidecar JSONs for metadata or effect parameters, and separate binary blobs for neural codec tokens or latent embeddings.</p> <p>Every time you load a batch or reconstruct a session, you burn CPU cycles parsing text headers, reallocating heap buffers, and handling unaligned memory accesses.</p> <p><strong>UNAR</strong> solves this with a deterministic, 16-byte aligned, <code class="language-plaintext highlighter-rouge">mmap</code>-ready binary container format that keeps raw lossless audio, spectral features, DSP parameter graphs, and neural latents in a single self-describing file.</p> <hr> <h2 id="devlog-updates">Devlog Updates</h2> <h3 id="2026-12-23--entry-01-v01-binary-spec--bit-exact-verification">2026-12-23 — Entry 01: v0.1 Binary Spec &amp; Bit-Exact Verification</h3> <p>The v0.1 specification is finalized. Here is the architecture and initial verification breakdown.</p> <h4 id="1-design-principles-zero-copy--forward-compatibility">1. Design Principles: Zero-Copy &amp; Forward Compatibility</h4> <ul> <li> <strong>Little-Endian Everywhere:</strong> All multi-byte fields use explicit little-endian byte order.</li> <li> <strong>Strict 16-Byte Alignment:</strong> Every chunk header and payload begins on a 16-byte boundary (<code class="language-plaintext highlighter-rouge">offset % 16 == 0</code>), with unused trailing bytes zero-padded (<code class="language-plaintext highlighter-rouge">0x00</code>). This allows direct <code class="language-plaintext highlighter-rouge">mmap()</code> pointer casting straight into SIMD (SSE/AVX/NEON) and GPU buffers without unaligned loads or heap copies.</li> <li> <strong>Skip-Safe Forward Compatibility:</strong> Every chunk starts with a fixed 16-byte header containing its exact <code class="language-plaintext highlighter-rouge">payload_size</code>. Older parsers encountering an unknown FourCC tag simply advance by <code class="language-plaintext highlighter-rouge">align_up(16 + payload_size, 16)</code> without failing.</li> <li> <strong>64-Bit Sizes &amp; Offsets:</strong> All chunk sizes and offsets use <code class="language-plaintext highlighter-rouge">uint64_t</code>, eliminating the classic 4 GB RIFF/WAVE ceiling.</li> </ul> <h4 id="2-binary-layout-overview">2. Binary Layout Overview</h4> <p>A <code class="language-plaintext highlighter-rouge">.unar</code> file opens with a fixed 32-byte global header (<code class="language-plaintext highlighter-rouge">"UNAR"</code> magic, version, flags, chunk count, total file size, and optional index offset), followed by 16-byte aligned FourCC chunks:</p> <div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>+-------------------------------------------------------+
 |  GLOBAL HEADER  (32 bytes, offset 0x00)               |
 +-------------------------------------------------------+
 |  CHUNK 0  [ChunkHeader (16 B) + Payload + 0-Pad]      |  &lt;- 16-byte aligned
@@ -15,4 +21,170 @@
 </code></pre></div></div> <h4 id="3-the-fourcc-chunk-registry">3. The FourCC Chunk Registry</h4> <p>Rather than forcing every workflow into one rigid schema, UNAR uses composable FourCC chunks:</p> <table> <thead> <tr> <th>Chunk ID</th> <th>Purpose</th> <th>Key Details</th> </tr> </thead> <tbody> <tr> <td><strong><code class="language-plaintext highlighter-rouge">META</code></strong></td> <td>Core Audio Metadata (Required)</td> <td>Sample rate, channels, bit depth, total frames, BPM, key signature, plus optional UTF-8 <code class="language-plaintext highlighter-rouge">key=value\0</code> tail.</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">PCMA</code></strong></td> <td>Raw Audio Waveform</td> <td>Lossless interleaved or planar PCM (<code class="language-plaintext highlighter-rouge">int16</code>, <code class="language-plaintext highlighter-rouge">int24</code>, <code class="language-plaintext highlighter-rouge">float32</code>, <code class="language-plaintext highlighter-rouge">float64</code>).</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">SPEC</code></strong></td> <td>Precomputed Spectrograms</td> <td>Caches Complex STFT, Magnitude, or Log-Mel tensors (<code class="language-plaintext highlighter-rouge">fft_size</code>, <code class="language-plaintext highlighter-rouge">hop_size</code>, window type, float data) to skip recomputation during training.</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">FXCH</code></strong></td> <td>DSP / Effect Chain</td> <td>Ordered graph of DSP nodes (<code class="language-plaintext highlighter-rouge">effect_id</code>, <code class="language-plaintext highlighter-rouge">enabled</code>, <code class="language-plaintext highlighter-rouge">wet_dry_mix</code>, and <code class="language-plaintext highlighter-rouge">(param_id, float value)</code> pairs).</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">NLAT</code></strong></td> <td>Neural Latent Representation</td> <td>Stores RVQ codec tokens, autoencoder latents, or conditioning embeddings (<code class="language-plaintext highlighter-rouge">float32</code>/<code class="language-plaintext highlighter-rouge">float16</code>/<code class="language-plaintext highlighter-rouge">bfloat16</code>/<code class="language-plaintext highlighter-rouge">int32</code>, shape array, raw tensor bytes).</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">INDX</code></strong></td> <td>Footer Index Table</td> <td>Fixed 16-byte <code class="language-plaintext highlighter-rouge">(chunk_id, file_offset)</code> entries for $O(1)$ random access without linear scanning.</td> </tr> <tr> <td><strong><code class="language-plaintext highlighter-rouge">CSUM</code></strong></td> <td>Integrity Checksum</td> <td>CRC32 or xxHash64 over preceding bytes to catch corrupted dataset shards before training starts.</td> </tr> </tbody> </table> <p><strong>Standardized DSP State (<code class="language-plaintext highlighter-rouge">FXCH</code>):</strong> To make audio production and differentiable DSP datasets reproducible, <code class="language-plaintext highlighter-rouge">effect_table.md</code> defines a starter v0.1 registry of <code class="language-plaintext highlighter-rouge">effect_id</code> and <code class="language-plaintext highlighter-rouge">param_id</code> values—covering Gain/Trim (<code class="language-plaintext highlighter-rouge">0x0001</code>), Parametric EQ (<code class="language-plaintext highlighter-rouge">0x0002</code>), Compressor (<code class="language-plaintext highlighter-rouge">0x0003</code>), Saturation/Waveshaper (<code class="language-plaintext highlighter-rouge">0x0004</code>), Algorithmic Reverb (<code class="language-plaintext highlighter-rouge">0x0005</code>), Delay (<code class="language-plaintext highlighter-rouge">0x0006</code>), Stereo Width / M-S (<code class="language-plaintext highlighter-rouge">0x0007</code>), and Limiter (<code class="language-plaintext highlighter-rouge">0x0008</code>), with <code class="language-plaintext highlighter-rouge">0x0100+</code> reserved for custom and neural FX nodes.</p> <h4 id="4-bit-exact-lossless-wav-round-trip-verification">4. Bit-Exact Lossless WAV Round-Trip Verification</h4> <p>Because <code class="language-plaintext highlighter-rouge">PCMA</code> stores uncompressed samples verbatim, reconstructing a standard RIFF/WAVE file from <code class="language-plaintext highlighter-rouge">.unar</code> is bit-exact.</p> <p>Verified against a reference stereo <strong>24-bit / 44.1 kHz</strong> stream (<code class="language-plaintext highlighter-rouge">5,395,359</code> frames):</p> <ul> <li> <strong>Exact PCM Data Size:</strong> <code class="language-plaintext highlighter-rouge">43,162,872</code> bytes (<code class="language-plaintext highlighter-rouge">5,395,359 × 2 ch × 4 bytes</code> in 32-bit slots)</li> <li> <strong>Aligned <code class="language-plaintext highlighter-rouge">PCMA</code> Payload:</strong> <code class="language-plaintext highlighter-rouge">43,162,880</code> bytes (padded +8 bytes to hit the 16-byte boundary)</li> </ul> <p>Logical length calculations always rely on <code class="language-plaintext highlighter-rouge">META</code> (<code class="language-plaintext highlighter-rouge">total_frames</code>, <code class="language-plaintext highlighter-rouge">channels</code>) rather than the padded chunk size, so trailing alignment bytes never leak into reconstructed audio. Round-trip integrity is verified via identical MD5 hashes from <code class="language-plaintext highlighter-rouge">ffmpeg</code>:</p> <div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ffmpeg <span class="nt">-i</span> original.wav <span class="nt">-f</span> <span class="nb">hash</span> <span class="nt">-hash</span> md5 -
 ffmpeg <span class="nt">-i</span> rebuilt.wav  <span class="nt">-f</span> <span class="nb">hash</span> <span class="nt">-hash</span> md5 -
 
-</code></pre></div></div> <hr> <h2 id="roadmap">Roadmap</h2> <ul class="task-list"> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled checked>Binary container specification with 16-byte aligned chunks (<code class="language-plaintext highlighter-rouge">META</code>, <code class="language-plaintext highlighter-rouge">PCMA</code>, <code class="language-plaintext highlighter-rouge">INDX</code>)</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Lossless <code class="language-plaintext highlighter-rouge">unar</code> ↔ <code class="language-plaintext highlighter-rouge">.wav</code> CLI extractor</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Streaming decoder &amp; <code class="language-plaintext highlighter-rouge">mmap</code>-backed playback engine</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Neural representation / latent token chunk writers alongside <code class="language-plaintext highlighter-rouge">PCMA</code> </li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Formal <code class="language-plaintext highlighter-rouge">CSUM</code> integrity validation</li> </ul> <p><code class="language-plaintext highlighter-rouge">#AudioML</code> <code class="language-plaintext highlighter-rouge">#DSP</code> <code class="language-plaintext highlighter-rouge">#SystemsProgramming</code> <code class="language-plaintext highlighter-rouge">#BinaryFormat</code> <code class="language-plaintext highlighter-rouge">#NeuralAudio</code></p> </body></html>
+</code></pre></div></div> <hr> <h2 id="roadmap">Roadmap</h2> <ul class="task-list"> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled checked>Binary container specification with 16-byte aligned chunks (<code class="language-plaintext highlighter-rouge">META</code>, <code class="language-plaintext highlighter-rouge">PCMA</code>, <code class="language-plaintext highlighter-rouge">INDX</code>)</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Lossless <code class="language-plaintext highlighter-rouge">unar</code> ↔ <code class="language-plaintext highlighter-rouge">.wav</code> CLI extractor</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Streaming decoder &amp; <code class="language-plaintext highlighter-rouge">mmap</code>-backed playback engine</li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Neural representation / latent token chunk writers alongside <code class="language-plaintext highlighter-rouge">PCMA</code> </li> <li class="task-list-item"> <input type="checkbox" class="task-list-item-checkbox" disabled>Formal <code class="language-plaintext highlighter-rouge">CSUM</code> integrity validation</li> </ul> <p><code class="language-plaintext highlighter-rouge">#AudioML</code> <code class="language-plaintext highlighter-rouge">#DSP</code> <code class="language-plaintext highlighter-rouge">#SystemsProgramming</code> <code class="language-plaintext highlighter-rouge">#BinaryFormat</code> <code class="language-plaintext highlighter-rouge">#NeuralAudio</code></p> </div> </article> <br> <hr> <br> <h2 class="text-3xl font-semibold mb-4 mt-12">Enjoy Reading This Article?</h2> <p class="mb-2">Here are some more articles you might like to read next:</p> <ul class="list-disc pl-7 my-3 space-y-2 marker:text-[var(--global-theme-color)]"> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/esp32-memory-wall-vyne-tflm/">The ESP32 Memory Wall: What Bounded Vyne Actually Saves—and What TFLM Wins</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/vyne-vram-reduction/">Reducing Neural Network VRAM by 94%: Fixing PyTorch's Memory and Determinism Problems</a> </li> </ul> </div> </div> <footer class="fixed-bottom" role="contentinfo"> <div class="container mt-0"> © Copyright 2026 Tunjay Gafarli. </div> </footer> <script>
+  window.alFolio = {
+    compatBootstrap: false
+  };
+</script> <script src="/assets/js/nav-toggle.js?v=141bd79a73ebc0f0b6ea58e440ae79fc"></script> <script defer src="https://cdn.jsdelivr.net/npm/masonry-layout@4.2.2/dist/masonry.pkgd.min.js" integrity="sha256-Nn1q/fx0H7SNLZMQ5Hw5JLaTRZp0yILA/FRexe19VdI=" crossorigin="anonymous"></script> <script defer src="https://cdn.jsdelivr.net/npm/imagesloaded@5.0.0/imagesloaded.pkgd.min.js" integrity="sha256-htrLFfZJ6v5udOG+3kNLINIKh2gvoKqwEhHYfTTMICc=" crossorigin="anonymous"></script> <script defer src="/assets/js/masonry.js?v=e49affc7bd2646f6acdad1dbe02c2359" type="text/javascript"></script> <script defer type="text/javascript" id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" integrity="sha256-MASABpB4tYktI2Oitl4t+78w/lyA+D7b/s9GEP0JOGI=" crossorigin="anonymous"></script> <script src="/assets/al_math/js/mathjax-setup.js"></script> <script src="/assets/js/tooltips-setup.js?v=fe487e99db6c43751e6e7bdb2d6a0611"></script> <script src="/assets/js/no_defer.js?v=53b1b1a645525975c963ce8bf8bfefcf"></script> <script defer src="/assets/js/common.js?v=87baac90f765f2f3362dcf6aaf312a8a"></script> <script defer src="/assets/js/copy_code.js?v=c8a01c11a92744d44b093fc3bda915df" type="text/javascript"></script> <script defer src="/assets/js/jupyter_new_tab.js?v=896d254890d9b47f0281f63bfccf0dee"></script> <script async src="https://d1bxh8uas1mnw7.cloudfront.net/assets/embed.js"></script> <script async src="https://badge.dimensions.ai/badge.js"></script> <script defer src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous"></script> <script defer src="/assets/al_img_tools/js/zoom.js"></script> <script defer src="/assets/js/progress-bar.js?v=499464c5c63ced6cf7ad62509f1e2610" type="text/javascript"></script> <script src="https://cdn.jsdelivr.net/npm/vanilla-back-to-top@7.2.1/dist/vanilla-back-to-top.min.js" integrity="sha256-uMJJ3EoTyfRBoTbR+lrfu1uRQ87RZG8AR3cVNuQVeFg=" crossorigin="anonymous"></script> <script>
+    addBackToTop();
+  </script> <script type="module" src="/assets/al_search/js/search/ninja-keys.min.js"></script> <ninja-keys hidebreadcrumbs noautoloadmdicons placeholder="Type to start searching"></ninja-keys> <script src="/assets/al_search/js/search-setup.js"></script> <script>
+// get the ninja-keys element
+const ninja = document.querySelector('ninja-keys');
+
+// add the home and posts menu items
+ninja.data = [{
+    id: "nav-about",
+    title: "about",
+    section: "Navigation",
+    handler: () => {
+      window.location.href = "/";
+    },
+  },{id: "nav-blog",
+          title: "blog",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/blog/";
+          },
+        },{id: "nav-projects",
+          title: "projects",
+          description: "A growing collection of your cool projects.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/projects/";
+          },
+        },{id: "nav-repositories",
+          title: "repositories",
+          description: "Edit the `_data/repositories.yml` and change the `github_users` and `github_repos` lists to include your own GitHub profile and repositories.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/repositories/";
+          },
+        },{id: "nav-cv",
+          title: "CV",
+          description: "This is a description of the page. You can modify it in &#39;_pages/cv.md&#39;. You can also change or remove the top pdf download button.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/cv/";
+          },
+        },{id: "nav-teaching",
+          title: "teaching",
+          description: "Teaching Assistantship and course materials.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/teaching/";
+          },
+        },{id: "post-unar-devlog-amp-specification-for-a-16-byte-aligned-audio-ml-container",
+        
+          title: "UNAR: Devlog &amp; Specification for a 16-Byte Aligned Audio ML Container",
+        
+        description: "",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/unar-binary-container-spec/";
+          
+        },
+      },{id: "post-the-esp32-memory-wall-what-bounded-vyne-actually-saves-and-what-tflm-wins",
+        
+          title: "The ESP32 Memory Wall: What Bounded Vyne Actually Saves—and What TFLM Wins",
+        
+        description: "",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/esp32-memory-wall-vyne-tflm/";
+          
+        },
+      },{id: "post-reducing-neural-network-vram-by-94-fixing-pytorch-39-s-memory-and-determinism-problems",
+        
+          title: "Reducing Neural Network VRAM by 94%: Fixing PyTorch&#39;s Memory and Determinism Problems",
+        
+        description: "",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/vyne-vram-reduction/";
+          
+        },
+      },{id: "books-the-godfather",
+          title: 'The Godfather',
+          description: "",
+          section: "Books",handler: () => {
+              window.location.href = "/books/the_godfather/";
+            },},{id: "news-published-a-technical-deep-dive-on-how-the-vyne-compiler-reduced-neural-network-vram-usage-by-94-and-achieved-bit-exact-deterministic-gpu-training-read-the-full-article-here-blog-2026-vyne-vram-reduction",
+          title: 'Published a technical deep dive on how the **Vyne compiler** reduced neural network...',
+          description: "",
+          section: "News",},{id: "news-published-a-hardware-benchmark-comparing-vyne-against-tensorflow-lite-for-microcontrollers-tflm-on-a-classic-esp32-achieving-a-23-4-latency-speedup-via-native-float32-lowering-eliminating-linked-arena-overhead-and-breaking-down-where-tflm-still-wins-read-the-full-article-here-blog-2026-esp32-memory-wall-vyne-tflm",
+          title: 'Published a hardware benchmark comparing **Vyne** against **TensorFlow Lite for Microcontrollers (TFLM)** on...',
+          description: "",
+          section: "News",},{id: "news-published-the-v0-1-specification-for-unar-unified-neural-audio-representation-a-deterministic-16-byte-aligned-mmap-ready-binary-container-format-that-co-locates-bit-exact-lossless-pcm-audio-precomputed-spectrograms-dsp-effect-chains-and-neural-latent-tensors-in-a-single-zero-copy-file-read-the-full-article-here-blog-2026-unar-binary-container-spec",
+          title: 'Published the v0.1 specification for **UNAR (Unified Neural Audio Representation)**—a deterministic, 16-byte aligned,...',
+          description: "",
+          section: "News",},{id: "projects-vyne-compiler-amp-edge-ai",
+          title: 'Vyne Compiler &amp;amp; Edge AI',
+          description: "A region-based systems language for deterministic GPU training and bare-metal deployment.",
+          section: "Projects",handler: () => {
+              window.location.href = "/projects/1_project/";
+            },},{id: "teachings-computer-laboratory",
+          title: 'Computer Laboratory',
+          description: "Undergraduate Teaching Assistantship",
+          section: "Teachings",handler: () => {
+              window.location.href = "/teachings/computer_laboratory/";
+            },},{
+        id: 'social-email',
+        title: 'email',
+        section: 'Socials',
+        handler: () => {
+          window.open("mailto:%34%74%76%6E%65%78%6D%67%6D%74@%67%6D%61%69%6C.%63%6F%6D", "_blank");
+        },
+      },{
+        id: 'social-github',
+        title: 'GitHub',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://github.com/t2ncay", "_blank");
+        },
+      },{
+        id: 'social-linkedin',
+        title: 'LinkedIn',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://www.linkedin.com/in/tunjay-gafarli-345916226", "_blank");
+        },
+      },{
+        id: 'social-rss',
+        title: 'RSS Feed',
+        section: 'Socials',
+        handler: () => {
+          window.open("/feed.xml", "_blank");
+        },
+      },{
+      id: 'light-theme',
+      title: 'Change theme to light',
+      description: 'Change the theme of the site to Light',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("light");
+      },
+    },
+    {
+      id: 'dark-theme',
+      title: 'Change theme to dark',
+      description: 'Change the theme of the site to Dark',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("dark");
+      },
+    },
+    {
+      id: 'system-theme',
+      title: 'Use system default theme',
+      description: 'Change the theme of the site to System Default',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("system");
+      },
+    },];
+
+</script> <script src="/assets/al_search/js/shortcut-key.js"></script> </body> </html>
