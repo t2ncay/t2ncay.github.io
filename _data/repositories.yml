@@ -5,5 +5,6 @@ repo_description_lines_max: 2
 
 github_repos:
   - t2ncay/vyne
-  - t2ncay/vnet
+  - t2ncay/rigor
+  - t2ncay/unar
   # Add any other repos you want to show off here
